@@ -1,0 +1,45 @@
+name: Rust Offline-Cache Checks
+
+on:
+  push:
+    branches: [main, master]
+    paths:
+      - 'rust/**'
+      - '.github/workflows/rust-checks.yml'
+  pull_request:
+    paths:
+      - 'rust/**'
+      - '.github/workflows/rust-checks.yml'
+  workflow_dispatch:
+
+jobs:
+  rust-checks:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository with submodules
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          submodules: recursive
+
+      - name: Install Rust (pinned by rust-toolchain.toml)
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo
+        uses: actions/cache@v3
+        with:
+          path: |
+            rust/target
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: rust-offline-${{ runner.os }}-${{ hashFiles('rust/Cargo.lock', 'rust/librespot-ffi/Cargo.lock') }}
+          restore-keys: |
+            rust-offline-${{ runner.os }}-
+
+      - name: Focused unit tests (offline cache path/policy)
+        working-directory: rust
+        run: cargo test -p librespot-ffi --lib offline
+
+      - name: Build check (host, no secrets, no Android NDK)
+        working-directory: rust
+        run: cargo check -p librespot-ffi

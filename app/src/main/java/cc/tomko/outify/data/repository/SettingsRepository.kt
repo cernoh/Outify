@@ -99,6 +99,8 @@ class SettingsRepository @Inject constructor(
             val LAST_POSITION_MS = stringPreferencesKey("last_position_ms")
 
             val FORWARD_DURATION_MS = longPreferencesKey("forward_duration_ms")
+            val OFFLINE_CACHE_POLICY = booleanPreferencesKey("offline_cache_policy")
+            val AUDIO_CACHE_SIZE_LIMIT = longPreferencesKey("audio_cache_size_limit")
         }
 
         object Folders {
@@ -173,9 +175,10 @@ class SettingsRepository @Inject constructor(
             keepalive = prefs[Keys.KEEPALIVE] ?: default.keepalive,
             autoTransfer = prefs[Keys.AUTO_TRANSFER] ?: default.autoTransfer,
             bitrate = Bitrate.valueOf(bitrate),
-            deviceName = prefs[Keys.DEVICE_NAME] ?: default.deviceName,
-
-            forwardMilliseconds = prefs[Keys.Playback.FORWARD_DURATION_MS] ?: 15_000
+            forwardMilliseconds = prefs[Keys.Playback.FORWARD_DURATION_MS] ?: 15_000,
+            offlineCachePolicy = prefs[Keys.Playback.OFFLINE_CACHE_POLICY] ?: default.offlineCachePolicy,
+            audioCacheSizeLimitBytes =
+                prefs[Keys.Playback.AUDIO_CACHE_SIZE_LIMIT] ?: default.audioCacheSizeLimitBytes
         )
     }
 
@@ -299,6 +302,14 @@ class SettingsRepository @Inject constructor(
 
     suspend fun setAutoTransfer(enabled: Boolean) {
         dataStore.edit { it[Keys.AUTO_TRANSFER] = enabled }
+    }
+
+    suspend fun setOfflineCachePolicy(enabled: Boolean) {
+        dataStore.edit { it[Keys.Playback.OFFLINE_CACHE_POLICY] = enabled }
+    }
+
+    suspend fun setAudioCacheSizeLimit(bytes: Long) {
+        dataStore.edit { it[Keys.Playback.AUDIO_CACHE_SIZE_LIMIT] = bytes }
     }
 
     suspend fun setDeviceName(name: String) {
@@ -592,9 +603,23 @@ data class PlaybackSettings(
     val bitrate: Bitrate = Bitrate.KBPS320,
     val deviceName: String = "Outify",
 
-    val forwardMilliseconds: Long = 15_000
+    val forwardMilliseconds: Long = 15_000,
+
+    /**
+     * When enabled, the native layer refuses network fallback for tracks that
+     * are missing from the offline audio cache, but only while all required
+     * materials (cached credentials + audio cache) are available. Does NOT
+     * enable playback without a network session.
+     */
+    val offlineCachePolicy: Boolean = false,
+
+    /** Bound for the durable audio cache in bytes (0 = unlimited). */
+    val audioCacheSizeLimitBytes: Long = PlaybackSettings.DEFAULT_AUDIO_CACHE_SIZE_LIMIT
 ) {
     companion object {
+        /** 512 MiB */
+        const val DEFAULT_AUDIO_CACHE_SIZE_LIMIT: Long = 512L * 1024 * 1024
+
         val Default = PlaybackSettings()
     }
 }

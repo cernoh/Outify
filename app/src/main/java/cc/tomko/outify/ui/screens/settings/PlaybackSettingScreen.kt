@@ -40,6 +40,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import cc.tomko.outify.LibrespotFfi
 import cc.tomko.outify.data.repository.PlaybackSettings
 import cc.tomko.outify.playback.model.Bitrate
 import cc.tomko.outify.playback.model.getName
@@ -51,6 +52,10 @@ import cc.tomko.outify.ui.components.SwitchPreferenceEntry
 import cc.tomko.outify.ui.components.TextInputPreferenceEntry
 import cc.tomko.outify.ui.viewmodel.settings.PlaybackSettingViewModel
 import kotlinx.coroutines.delay
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -170,6 +175,82 @@ fun PlaybackSettingScreen(
                                 )
                             }
                         }
+                    }
+                }
+            }
+
+            item {
+                PreferenceHeader("Offline Cache")
+
+                var offlineStatus by remember { mutableStateOf("") }
+                LaunchedEffect(settings.offlineCachePolicy) {
+                    offlineStatus = LibrespotFfi.getOfflineCacheStatus()
+                }
+
+                ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+                    Column {
+                        Text(
+                            text = "Cached audio is stored in durable app storage (filesDir) with a " +
+                                "bounded size and is reused before any network request. " +
+                                "Full offline playback is NOT implemented: audio keys still require " +
+                                "a network session, and Jam is not supported.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(16.dp)
+                        )
+
+                        if (offlineStatus.isNotBlank()) {
+                            val status = runCatching {
+                                Json.parseToJsonElement(offlineStatus).jsonObject
+                            }.getOrNull()
+                            if (status != null) {
+                                val materialsReady = status["materialsReady"]?.jsonPrimitive?.contentOrNull
+                                val cachedFiles = status["cachedFiles"]?.jsonPrimitive?.contentOrNull
+                                val cachedBytes = status["cachedBytes"]?.jsonPrimitive?.contentOrNull
+                                val policyActive = status["policyActive"]?.jsonPrimitive?.contentOrNull
+                                Text(
+                                    text = "Status: ${if (materialsReady == "true") "materials ready" else "materials missing"}" +
+                                        " · cached files: $cachedFiles ($cachedBytes bytes)" +
+                                        " · policy active: $policyActive",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 16.dp)
+                                )
+                            }
+                        }
+
+                        DropdownPreferenceEntry(
+                            title = { Text("Cache size limit") },
+                            description = "Bounds the durable audio cache; oldest audio is evicted first",
+                            icon = {
+                                Icon(
+                                    Icons.AutoMirrored.Filled.VolumeDown,
+                                    contentDescription = null
+                                )
+                            },
+                            options = listOf(
+                                DropdownOption(128L * 1024 * 1024, "128 MB"),
+                                DropdownOption(512L * 1024 * 1024, "512 MB"),
+                                DropdownOption(1024L * 1024 * 1024, "1 GB"),
+                                DropdownOption(0L, "Unlimited"),
+                            ),
+                            selectedValue = settings.audioCacheSizeLimitBytes,
+                            onValueChange = { viewModel.setAudioCacheSizeLimit(it) }
+                        )
+
+                        SwitchPreferenceEntry(
+                            title = { Text("Skip uncached downloads") },
+                            description = "Prevents network fallback for tracks missing from the offline " +
+                                "cache, but only while cached credentials and the audio cache are available",
+                            icon = {
+                                Icon(
+                                    Icons.Default.Healing,
+                                    contentDescription = null
+                                )
+                            },
+                            onCheckedChange = { viewModel.setOfflineCachePolicy(it) },
+                            isChecked = settings.offlineCachePolicy
+                        )
                     }
                 }
             }
