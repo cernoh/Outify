@@ -4,7 +4,7 @@ use std::{
     },
 };
 
-use crate::{CACHE_DIR, FILES_DIR, TOKIO_RUNTIME};
+use crate::{FILES_DIR, TOKIO_RUNTIME};
 use jni::objects::GlobalRef;
 use librespot_core::{Session, SessionConfig, cache::Cache, config::KEYMASTER_CLIENT_ID};
 use once_cell::sync::OnceCell;
@@ -37,14 +37,7 @@ pub async fn initialize_session() {
         }
     };
 
-    // Geting session cache dir
-    let os_cache_dir = match CACHE_DIR.get() {
-        Some(dir) => dir.to_path_buf(),
-        None => {
-            error!("cache dir not set, call libInit first");
-            return;
-        }
-    };
+    // Geting session files dir (durable app storage)
     let os_files_dir = match FILES_DIR.get() {
         Some(dir) => dir.to_path_buf(),
         None => {
@@ -52,8 +45,19 @@ pub async fn initialize_session() {
             return;
         }
     };
-    let cache: Cache = Cache::new(Some(&os_files_dir), None, Some(&os_cache_dir), None).unwrap();
-    trace!("cache initialized");
+    // Durable audio cache lives under filesDir (never evicted by the OS like
+    // cacheDir) in a dedicated subdir, so the size limiter can never prune the
+    // credentials file, which stays at filesDir/credentials.json.
+    let os_audio_dir = crate::offline::audio_cache_dir(&os_files_dir);
+    let size_limit = crate::offline::audio_cache_size_limit();
+    let cache: Cache = Cache::new(
+        Some(&os_files_dir),
+        None,
+        Some(&os_audio_dir),
+        (size_limit > 0).then_some(size_limit),
+    )
+    .unwrap();
+    trace!("cache initialized: audio dir {os_audio_dir:?}, size limit {size_limit} bytes");
 
     let handle = rt.handle().clone();
     let session_config = SessionConfig {

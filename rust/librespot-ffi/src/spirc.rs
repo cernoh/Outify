@@ -172,6 +172,22 @@ impl SpircRuntime {
         uri: String,
         options: LoadRequestOptions,
     ) -> Result<(), librespot_core::Error> {
+        // Offline-cache policy: while active (enabled AND all required
+        // materials available) a playable single-item load whose audio is not
+        // in the durable cache is refused instead of hitting the network.
+        // Unverifiable URIs (contexts, tracks never seen this session) pass
+        // through unchanged.
+        if let Some(files_dir) = crate::FILES_DIR.get() {
+            if crate::offline::policy_active(files_dir)
+                && crate::offline::is_track_cached(files_dir, &uri) == Some(false)
+            {
+                error!("offline cache policy: {uri} is not in the offline audio cache, refusing network fallback");
+                return Err(librespot_core::Error::unavailable(format!(
+                    "offline cache policy: {uri} is not available in the offline audio cache"
+                )));
+            }
+        }
+
         let shuffle = IS_SHUFFLING.load(std::sync::atomic::Ordering::Relaxed);
         let repeat = IS_REPEATING.load(std::sync::atomic::Ordering::Relaxed);
 
@@ -349,6 +365,16 @@ fn handle_event(event: PlayerEvent) {
         PlayerEvent::TrackChanged { audio_item } => {
             LAST_POSITION.store(0, std::sync::atomic::Ordering::Relaxed);
             crate::jni_utils::playback::on_player_track_update(audio_item.track_id.clone());
+
+            // Remember the audio file id used for this track so the
+            // offline-cache policy can verify cached availability later
+            // without any network request.
+            if let Some(file_id) = audio_item.files.values().next() {
+                crate::offline::record_track_file(
+                    &audio_item.track_id.to_id(),
+                    &file_id.to_base16(),
+                );
+            }
         }
 
         PlayerEvent::Paused {

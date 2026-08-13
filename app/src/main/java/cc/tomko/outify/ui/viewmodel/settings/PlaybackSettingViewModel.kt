@@ -75,6 +75,20 @@ class PlaybackSettingViewModel @Inject constructor(
         }
     }
 
+    fun setOfflineCachePolicy(enabled: Boolean) {
+        viewModelScope.launch {
+            LibrespotFfi.setOfflineCachePolicy(enabled)
+            settingsRepository.setOfflineCachePolicy(enabled)
+        }
+    }
+
+    fun setAudioCacheSizeLimit(bytes: Long) {
+        viewModelScope.launch {
+            LibrespotFfi.setAudioCacheSizeLimit(bytes)
+            settingsRepository.setAudioCacheSizeLimit(bytes)
+        }
+    }
+
     fun setRomanizeLyrics(enabled: Boolean) {
         viewModelScope.launch {
             settingsRepository.setRomanizeLyrics(enabled)

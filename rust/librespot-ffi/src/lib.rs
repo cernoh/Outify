@@ -6,6 +6,7 @@ pub mod jni_utils;
 pub mod metadata;
 
 pub mod oauth;
+pub mod offline;
 pub mod session;
 pub mod spclient;
 pub mod types;
@@ -28,7 +29,7 @@ use once_cell::sync::OnceCell;
 use jni::JNIEnv;
 use jni::JavaVM;
 use jni::objects::{JClass, JObject, JString};
-use jni::sys::jint;
+use jni::sys::{jboolean, jint, jlong, jstring};
 
 use tokio::runtime::Runtime;
 
@@ -36,7 +37,6 @@ static TOKIO_RUNTIME: OnceCell<Runtime> = OnceCell::new();
 static JVM: OnceCell<JavaVM> = OnceCell::new();
 
 static FILES_DIR: OnceCell<PathBuf> = OnceCell::new();
-static CACHE_DIR: OnceCell<PathBuf> = OnceCell::new();
 
 #[unsafe(no_mangle)]
 pub extern "system" fn JNI_OnLoad(vm: JavaVM, _reserved: *mut std::os::raw::c_void) -> jint {
@@ -72,13 +72,9 @@ pub extern "system" fn Java_cc_tomko_outify_LibrespotFfi_libInit(
     }));
 
     let files_dir = crate::jni_utils::folders::get_android_dir(&mut env, &context, "getFilesDir");
-    let cache_dir = crate::jni_utils::folders::get_android_dir(&mut env, &context, "getCacheDir");
 
     if FILES_DIR.set(files_dir).is_err() {
         error!("files dir already set");
-    }
-    if CACHE_DIR.set(cache_dir).is_err() {
-        error!("cache dir already set");
     }
 
     session::init_session_container();
@@ -128,4 +124,76 @@ pub extern "system" fn Java_cc_tomko_outify_LibrespotFfi_updateClientCredentials
     };
 
     spotify::client::update_client(client_id, client_secret);
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_cc_tomko_outify_LibrespotFfi_setAudioCacheSizeLimit(
+    _env: JNIEnv,
+    _class: JClass,
+    bytes: jlong,
+) {
+    crate::offline::set_audio_cache_size_limit(bytes.max(0) as u64);
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_cc_tomko_outify_LibrespotFfi_setOfflineCachePolicy(
+    _env: JNIEnv,
+    _class: JClass,
+    enabled: jboolean,
+) {
+    crate::offline::set_offline_cache_policy(enabled == jni::sys::JNI_TRUE);
+}
+
+/// Whether the offline-cache policy is currently preventing network
+/// fallback. Only true when it was enabled AND all required key/material
+/// paths (credentials file + audio cache directory) are already available.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_cc_tomko_outify_LibrespotFfi_isOfflineCachePolicyActive(
+    _env: JNIEnv,
+    _class: JClass,
+) -> jboolean {
+    let active = crate::FILES_DIR
+        .get()
+        .map_or(false, |dir| crate::offline::policy_active(dir));
+    if active { jni::sys::JNI_TRUE } else { jni::sys::JNI_FALSE }
+}
+
+/// Whether the given track URI is available in the offline audio cache.
+/// Only verifiable for playable single-item URIs of tracks seen this
+/// session; anything else reports false (callers must not treat that as a
+/// guarantee).
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_cc_tomko_outify_LibrespotFfi_isTrackCached(
+    mut env: JNIEnv,
+    _class: JClass,
+    juri: JString,
+) -> jboolean {
+    let cached = match env.get_string(&juri) {
+        Ok(uri) => crate::FILES_DIR.get().map_or(false, |dir| {
+            crate::offline::is_track_cached(dir, &uri.to_string_lossy()).unwrap_or(false)
+        }),
+        Err(e) => {
+            error!("failed to read track uri for isTrackCached: {e}");
+            false
+        }
+    };
+    if cached { jni::sys::JNI_TRUE } else { jni::sys::JNI_FALSE }
+}
+
+/// JSON status of the offline cache (policy state, materials availability,
+/// cache usage, size limit) for the settings UI.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_cc_tomko_outify_LibrespotFfi_getOfflineCacheStatus(
+    env: JNIEnv,
+    _class: JClass,
+) -> jstring {
+    let files_dir = crate::FILES_DIR.get().map(|dir| dir.as_path());
+    let status = crate::offline::offline_status(files_dir, crate::offline::audio_cache_size_limit());
+    match env.new_string(status) {
+        Ok(jni_str) => jni_str.into_raw(),
+        Err(e) => {
+            error!("failed to build offline cache status string: {e}");
+            std::ptr::null_mut()
+        }
+    }
 }

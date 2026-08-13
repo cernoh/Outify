@@ -45,13 +45,12 @@ Third party open source Android Spotify client with Material 3 using librespot R
 > No support will be provided for non-premium users.
 
 ### Features
-Outify is based on librespot backend allowing us to stream Spotify audio.
-
 - Searching Spotify
 - Streaming S16 audio
 - Viewing playlists, albums, artists, your library
 - Sleek Material 3 design
 - Dynamic Material Theme
+- Offline audio cache (durable, size-bounded; cached audio is reused before network)
 
 ### Contributing
 Please take a look at [CONTRIBUTING.md](https://github.com/iTomKo/Outify/blob/master/docs/CONTRIBUTING.md)
@@ -70,9 +69,12 @@ Contact us through Github:
     - [x] modifying playlist
 - [x] interacting with spotify account
     - [x] login to Spotify Web API
-- [ ] jams
-- [ ] offline support
-- [x] media notification
+- [x] offline cache
+    - [x] durable audio cache in app storage with a bounded size
+    - [x] cache-first playback (cached audio is reused before any network request)
+    - [x] native offline-cache policy (skip uncached downloads when all required materials are available)
+    - [ ] full offline playback (NOT implemented: audio keys still require a network session)
+- [ ] jams (NOT implemented, no Jam endpoints are wired)
 - [x] keep alive lifecycle
 
 ### Screenshots
